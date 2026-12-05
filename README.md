@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Speech to Text (Hindi + English, real-time, open source)
 
 Python (FastAPI) single-file backend + PostgreSQL + React (Vite) frontend.
@@ -54,3 +55,6 @@ Wait for `Server running on http://localhost:3001` in terminal 1 before speaking
 Whisper needs RAM and CPU, so free hosting tiers are usually too small. Use a VM with 2+ GB RAM
 (or Hugging Face Spaces / a small cloud VM), build the frontend with `npm run build`, and run
 `python backend/main.py`; the backend serves the built frontend. Microphone access needs HTTPS.
+=======
+# Speech-to-text-WISHPER-MODEL
+>>>>>>> cc3ebc2c8e740329e8c78047f6b7d3e92664b050
