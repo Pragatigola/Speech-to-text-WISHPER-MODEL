@@ -5,9 +5,15 @@ FastAPI + PostgreSQL + faster-whisper (open source, runs locally on CPU).
 Audio comes from the BROWSER microphone over a WebSocket (16 kHz, mono, int16),
 not from sounddevice, so it also works when the app is deployed.
 
+Low-memory version for small servers (e.g. Render free tier, 512 MB):
+  * default model is "base" (set WHISPER_MODEL to change it)
+  * the model loads in the background AFTER the server opens its port
+  * 1 CPU thread by default (CPU_THREADS), no Silero VAD (saves onnxruntime memory)
+
 Run:  python main.py
 """
 import asyncio
+import gc
 import json
 import os
 import threading
@@ -18,7 +24,6 @@ import numpy as np
 import psycopg2
 import uvicorn
 from dotenv import load_dotenv
-from faster_whisper import WhisperModel
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -34,7 +39,8 @@ DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:123456@localhost
 DB_SSL = os.getenv("DB_SSL", "false").lower() == "true"
 
 # ---------------- Whisper settings ----------------
-MODEL_SIZE = os.getenv("WHISPER_MODEL", "small")  # tiny / base / small / medium
+MODEL_SIZE = os.getenv("WHISPER_MODEL", "base")  # tiny / base fit in 512 MB; small needs ~1 GB+
+CPU_THREADS = int(os.getenv("CPU_THREADS", "1"))  # os.cpu_count() reports the HOST's CPUs on cloud
 SAMPLE_RATE = 16000
 
 INTERIM_EVERY_SEC = 0.5   # live (grey) preview refresh interval while you speak
@@ -61,12 +67,31 @@ def remove_prompt_leak(text: str) -> str:
     return " ".join(text.split()).strip()
 
 
-print(f"Loading Whisper model '{MODEL_SIZE}' (first run downloads it, please wait)...")
-model = WhisperModel(
-    MODEL_SIZE, device="cpu", compute_type="int8", cpu_threads=os.cpu_count() or 4
-)
+# ---------------- Model (loaded in background) ----------------
+model = None
+model_error = None
 model_lock = threading.Lock()  # one transcription at a time on the shared model
-print("Whisper model ready.")
+
+
+def load_model():
+    """Runs in a thread so the web server binds its port immediately."""
+    global model, model_error
+    try:
+        from faster_whisper import WhisperModel  # import here: keeps startup light
+
+        print(f"Loading Whisper model '{MODEL_SIZE}' (first run downloads it, please wait)...")
+        model = WhisperModel(
+            MODEL_SIZE,
+            device="cpu",
+            compute_type="int8",
+            cpu_threads=CPU_THREADS,
+            num_workers=1,
+        )
+        gc.collect()
+        print("Whisper model ready.")
+    except Exception as e:
+        model_error = str(e)
+        print("Failed to load Whisper model:", e)
 
 
 def pick_language(audio: np.ndarray) -> str:
@@ -85,7 +110,9 @@ def pick_language(audio: np.ndarray) -> str:
 
 def transcribe_audio(audio: np.ndarray, beam_size: int, lang: str | None = None,
                      final: bool = False) -> tuple[str, str]:
-    """lang=None -> detect Hindi/English first. Interim calls skip VAD/timestamps for speed."""
+    """lang=None -> detect Hindi/English first. Interim calls skip timestamps for speed.
+    vad_filter stays off: our own RMS check already cuts silence, and Silero VAD
+    would load onnxruntime (extra memory)."""
     with model_lock:
         if lang is None:
             lang = pick_language(audio)
@@ -93,7 +120,7 @@ def transcribe_audio(audio: np.ndarray, beam_size: int, lang: str | None = None,
             audio,
             language=lang,
             beam_size=beam_size,
-            vad_filter=final,
+            vad_filter=False,
             without_timestamps=not final,
             condition_on_previous_text=False,
             initial_prompt=HINGLISH_PROMPT if lang == "hi" else None,
@@ -135,12 +162,18 @@ async def lifespan(app: FastAPI):
         """,
         fetch=None,
     )
+    threading.Thread(target=load_model, daemon=True).start()
     print(f"Server running on http://localhost:{PORT}")
     yield
 
 
 app = FastAPI(lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "model_ready": model is not None, "model": MODEL_SIZE, "error": model_error}
 
 
 # ---------------- CRUD ----------------
@@ -191,6 +224,13 @@ def delete_transcription(item_id: int):
 @app.websocket("/ws/transcribe")
 async def transcribe_ws(ws: WebSocket):
     await ws.accept()
+
+    if model is None:
+        msg = (f"Speech model failed to load: {model_error}" if model_error
+               else "Speech model is still loading on the server. Try again in a minute.")
+        await ws.send_text(json.dumps({"error": msg}))
+        await ws.close()
+        return
 
     buf = bytearray()          # int16 PCM of the sentence being spoken
     has_speech = False         # did this sentence contain real voice yet?
@@ -305,7 +345,6 @@ async def transcribe_ws(ws: WebSocket):
 DIST = BASE_DIR.parent / "frontend" / "dist"
 if DIST.exists():
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")
-
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=PORT)
