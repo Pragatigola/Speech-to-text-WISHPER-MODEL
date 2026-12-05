@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://speech-to-text-wishper-model.onrender.com/api/:path*"
+    }
+  ]
+}

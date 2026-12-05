@@ -57,7 +57,11 @@ export default function App() {
     finalsRef.current = [];
     try {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const ws = new WebSocket(`${proto}://${location.host}/ws/transcribe`);
+      const apiBase = import.meta.env.VITE_API_URL;
+       const wsUrl = apiBase
+         ? apiBase.replace(/^http/, 'ws') + '/ws/transcribe'   // https://… → wss://…
+        : `${proto}://${location.host}/ws/transcribe`;          // local dev fallback
+    const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       await new Promise((resolve, reject) => {
