@@ -1,0 +1,19 @@
+body { font-family: system-ui, 'Noto Sans Devanagari', sans-serif; background: #f4f5f7; margin: 0; }
+.container { max-width: 760px; margin: 0 auto; padding: 24px 16px; }
+.card { background: #fff; border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.btn { border: 0; border-radius: 8px; padding: 12px 20px; font-size: 16px; color: #fff; cursor: pointer; }
+.btn.start { background: #2563eb; }
+.btn.stop { background: #dc2626; }
+.btn.small { padding: 6px 12px; font-size: 14px; background: #2563eb; }
+.btn.gray { background: #6b7280; }
+.btn.danger { background: #dc2626; }
+.live { margin-top: 16px; min-height: 80px; font-size: 20px; line-height: 1.6; }
+.interim { color: #888; }
+.placeholder { color: #999; }
+.error { color: #dc2626; }
+.row { display: flex; gap: 8px; margin: 8px 0; }
+.row input, textarea { flex: 1; padding: 8px; font-size: 15px; border: 1px solid #ccc; border-radius: 6px; font-family: inherit; }
+textarea { width: 100%; min-height: 70px; box-sizing: border-box; }
+.list { list-style: none; padding: 0; }
+.list li { border-top: 1px solid #eee; padding: 12px 0; }
+.list p { font-size: 17px; margin: 6px 0; }
